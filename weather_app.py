@@ -13,6 +13,8 @@ import json
 import sys
 import base64
 import re
+import time
+from datetime import datetime, timedelta
 
 
 # ANSI color codes
@@ -277,6 +279,15 @@ def get_weather_icon_key(short_forecast: str, is_day: bool = True) -> str:
         return "unknown"
 
 
+def _format_location(props: dict) -> str:
+    """Format location as 'City, ST' from NWS relativeLocation properties."""
+    city = props.get("city", "")
+    state = props.get("state", "")
+    if city and state:
+        return f"{city}, {state}"
+    return city or "Unknown"
+
+
 def fetch_image(url: str) -> bytes:
     """Fetch an image from URL and return raw bytes."""
     req = urllib.request.Request(url, headers={"User-Agent": "WeatherApp/1.0"})
@@ -381,7 +392,7 @@ def fetch_weather_data(zip_code: str, street: str = None) -> dict:
         "icon_key": get_weather_icon_key(short_forecast, is_day),
         "icon_url": icon_url,
         "description": short_forecast,
-        "location": gridpoint.get("relativeLocation", {}).get("properties", {}).get("city", "")
+        "location": _format_location(gridpoint.get("relativeLocation", {}).get("properties", {}))
     }
 
 
@@ -490,18 +501,59 @@ def display_weather(data: dict, use_images: bool = False):
         print()
 
 
+def clear_screen():
+    """Clear the terminal screen."""
+    print("\033[2J\033[H", end="")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Weather Display Application")
     parser.add_argument("--street", help="Street address (optional)")
     parser.add_argument("--zip", required=True, help="ZIP code")
     parser.add_argument("--images", action="store_true",
                         help="Use inline images (requires Kitty/Ghostty terminal)")
+    parser.add_argument("--refresh", type=int, nargs="?", const=15, default=None,
+                        metavar="MINUTES",
+                        help="Auto-refresh interval in minutes (default: 15)")
     args = parser.parse_args()
 
     try:
-        weather_data = fetch_weather_data(args.zip, args.street)
-        display_weather(weather_data, use_images=args.images)
+        next_weather_refresh = datetime.min
+        last_updated = None
 
+        while True:
+            now = datetime.now()
+
+            # Refresh weather data if needed
+            if now >= next_weather_refresh:
+                clear_screen()
+                weather_data = fetch_weather_data(args.zip, args.street)
+                display_weather(weather_data, use_images=args.images)
+                last_updated = datetime.now()
+
+                # Print the "Updated" line (stays fixed)
+                print(f"\n{Colors.FG_GRAY}Updated: {last_updated.strftime('%H:%M:%S')}{Colors.RESET}")
+
+                if args.refresh is not None:
+                    next_weather_refresh = now + timedelta(minutes=args.refresh)
+                else:
+                    next_weather_refresh = datetime.max  # Never refresh again
+
+            # Update time display (move cursor to time line and overwrite)
+            # \033[2K clears the current line, \r moves to start of line
+            now = datetime.now()
+            time_str = now.strftime('%A, %B %d, %Y  %H:%M:%S')
+            print(f"\033[2K\r{Colors.FG_GRAY}{time_str}{Colors.RESET}", end="", flush=True)
+
+            if args.refresh is None:
+                print()  # Final newline
+                break
+
+            time.sleep(1)
+
+    except KeyboardInterrupt:
+        print("\n")
+        sys.exit(0)
     except urllib.error.URLError as e:
         print(f"Network error: {e}", file=sys.stderr)
         sys.exit(1)
