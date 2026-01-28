@@ -12,6 +12,152 @@ import json
 import sys
 
 
+# ANSI color codes
+class Colors:
+    RESET = "\033[0m"
+    BOLD = "\033[1m"
+
+    # Temperature comfort colors (background)
+    BG_FREEZING = "\033[48;5;21m"    # Deep blue - below 0°C
+    BG_VERY_COLD = "\033[48;5;27m"   # Blue - 0-5°C
+    BG_COLD = "\033[48;5;39m"        # Light blue - 5-10°C
+    BG_COOL = "\033[48;5;43m"        # Cyan - 10-15°C
+    BG_COMFORTABLE = "\033[48;5;46m" # Green - 15-21°C
+    BG_WARM = "\033[48;5;226m"       # Yellow - 21-27°C
+    BG_HOT = "\033[48;5;208m"        # Orange - 27-32°C
+    BG_VERY_HOT = "\033[48;5;196m"   # Red - above 32°C
+
+    # Foreground colors
+    FG_WHITE = "\033[97m"
+    FG_BLACK = "\033[30m"
+    FG_YELLOW = "\033[93m"
+    FG_CYAN = "\033[96m"
+    FG_BLUE = "\033[94m"
+    FG_GRAY = "\033[90m"
+
+
+# ASCII art weather icons (5 lines each, 10 chars wide)
+WEATHER_ICONS = {
+    "sunny": [
+        r"    \   /    ",
+        r"     .-.     ",
+        r"  ‒ (   ) ‒  ",
+        r"     `-᾿     ",
+        r"    /   \    ",
+    ],
+    "clear_night": [
+        r"      *      ",
+        r"    .--.     ",
+        r"   (    )    ",
+        r"    `--᾿  *  ",
+        r"  *          ",
+    ],
+    "cloudy": [
+        r"             ",
+        r"    .--.     ",
+        r" .-(    ).   ",
+        r"(___.__)__)  ",
+        r"             ",
+    ],
+    "partly_cloudy": [
+        r"   \  /      ",
+        r" _ /\"\".-.   ",
+        r"   \_(   ).  ",
+        r"   /(___(__) ",
+        r"             ",
+    ],
+    "rain": [
+        r"    .-.      ",
+        r"   (   ).    ",
+        r"  (___(__)   ",
+        r"  ‚ʻ‚ʻ‚ʻ‚ʻ   ",
+        r"  ‚ʻ‚ʻ‚ʻ‚ʻ   ",
+    ],
+    "heavy_rain": [
+        r"    .-.      ",
+        r"   (   ).    ",
+        r"  (___(__)   ",
+        r" ‚ʻ‚ʻ‚ʻ‚ʻ‚ʻ  ",
+        r" ‚ʻ‚ʻ‚ʻ‚ʻ‚ʻ  ",
+    ],
+    "storm": [
+        r"    .-.      ",
+        r"   (   ).    ",
+        r"  (___(__)   ",
+        r"  ⚡‚ʻ⚡‚ʻ    ",
+        r"  ‚ʻ‚ʻ‚ʻ     ",
+    ],
+    "snow": [
+        r"    .-.      ",
+        r"   (   ).    ",
+        r"  (___(__)   ",
+        r"   * * * *   ",
+        r"  * * * *    ",
+    ],
+    "fog": [
+        r"             ",
+        r" _ - _ - _ - ",
+        r"  _ - _ - _  ",
+        r" _ - _ - _ - ",
+        r"             ",
+    ],
+    "wind": [
+        r"             ",
+        r"  ~~~~       ",
+        r"    ~~~~     ",
+        r"  ~~~~       ",
+        r"             ",
+    ],
+    "unknown": [
+        r"             ",
+        r"     ?       ",
+        r"    (?)      ",
+        r"     ?       ",
+        r"             ",
+    ],
+}
+
+
+def get_temp_color(temp_c: float) -> tuple[str, str]:
+    """Return background color and appropriate foreground color for temperature."""
+    if temp_c < 0:
+        return Colors.BG_FREEZING, Colors.FG_WHITE
+    elif temp_c < 5:
+        return Colors.BG_VERY_COLD, Colors.FG_WHITE
+    elif temp_c < 10:
+        return Colors.BG_COLD, Colors.FG_WHITE
+    elif temp_c < 15:
+        return Colors.BG_COOL, Colors.FG_BLACK
+    elif temp_c < 21:
+        return Colors.BG_COMFORTABLE, Colors.FG_BLACK
+    elif temp_c < 27:
+        return Colors.BG_WARM, Colors.FG_BLACK
+    elif temp_c < 32:
+        return Colors.BG_HOT, Colors.FG_BLACK
+    else:
+        return Colors.BG_VERY_HOT, Colors.FG_WHITE
+
+
+def get_comfort_label(temp_c: float) -> str:
+    """Return a comfort description for the temperature."""
+    if temp_c < 0:
+        return "Freezing"
+    elif temp_c < 5:
+        return "Very Cold"
+    elif temp_c < 10:
+        return "Cold"
+    elif temp_c < 15:
+        return "Cool"
+    elif temp_c < 21:
+        return "Comfortable"
+    elif temp_c < 27:
+        return "Warm"
+    elif temp_c < 32:
+        return "Hot"
+    else:
+        return "Very Hot"
+
+
 def geocode_zip(zip_code: str) -> tuple[float, float]:
     """Convert ZIP code to lat/lon using Zippopotam.us API."""
     url = f"http://api.zippopotam.us/us/{zip_code}"
@@ -101,28 +247,30 @@ def fahrenheit_to_celsius(fahrenheit: float) -> float:
     return (fahrenheit - 32) * 5/9
 
 
-def get_weather_icon(short_forecast: str) -> str:
-    """Return an emoji icon based on weather description."""
+def get_weather_icon_key(short_forecast: str, is_day: bool = True) -> str:
+    """Return the icon key based on weather description."""
     desc = short_forecast.lower()
 
     if "thunder" in desc or "storm" in desc:
-        return "\u26c8"  # Thunder cloud
-    elif "rain" in desc or "shower" in desc or "drizzle" in desc:
-        return "\U0001f327"  # Rain cloud
+        return "storm"
+    elif "heavy rain" in desc or "showers" in desc:
+        return "heavy_rain"
+    elif "rain" in desc or "drizzle" in desc:
+        return "rain"
     elif "snow" in desc or "flurr" in desc:
-        return "\U0001f328"  # Snow cloud
-    elif "cloud" in desc or "overcast" in desc:
-        if "partly" in desc or "mostly sunny" in desc:
-            return "\u26c5"  # Sun behind cloud
-        return "\u2601"  # Cloud
-    elif "wind" in desc:
-        return "\U0001f32c"  # Wind face
+        return "snow"
     elif "fog" in desc or "mist" in desc or "haze" in desc:
-        return "\U0001f32b"  # Fog
+        return "fog"
+    elif "wind" in desc:
+        return "wind"
+    elif "cloud" in desc or "overcast" in desc:
+        if "partly" in desc or "mostly sunny" in desc or "mostly clear" in desc:
+            return "partly_cloudy"
+        return "cloudy"
     elif "sunny" in desc or "clear" in desc:
-        return "\u2600"  # Sun
+        return "sunny" if is_day else "clear_night"
     else:
-        return "\U0001f321"  # Thermometer
+        return "unknown"
 
 
 def fetch_weather_data(zip_code: str, street: str = None) -> dict:
@@ -152,6 +300,7 @@ def fetch_weather_data(zip_code: str, street: str = None) -> dict:
 
     # Get short forecast description for icon
     short_forecast = current.get("textDescription") or forecast_periods[0].get("shortForecast", "")
+    is_day = forecast_periods[0].get("isDaytime", True)
 
     # Find today's high and low from forecast
     # NWS forecast alternates between day/night periods
@@ -184,37 +333,47 @@ def fetch_weather_data(zip_code: str, street: str = None) -> dict:
         "current_f": current_f,
         "low_c": low_c,
         "low_f": low_f,
-        "icon": get_weather_icon(short_forecast),
+        "icon_key": get_weather_icon_key(short_forecast, is_day),
         "description": short_forecast,
         "location": gridpoint.get("relativeLocation", {}).get("properties", {}).get("city", "")
     }
 
 
-def create_box(label: str, temp: float, unit: str, icon: str = None) -> list[str]:
-    """Create a single box with temperature display."""
-    width = 20
+def create_box(label: str, temp_c: float, temp_display: float, unit: str,
+               icon_lines: list[str] = None) -> list[str]:
+    """Create a single box with temperature display and color coding."""
+    width = 22
+    bg_color, fg_color = get_temp_color(temp_c)
+    comfort = get_comfort_label(temp_c)
+
     lines = []
 
     # Top border
-    lines.append("+" + "-" * width + "+")
+    lines.append(f"{bg_color}{fg_color}{'─' * (width + 2)}{Colors.RESET}")
 
     # Label line
-    label_text = label.center(width)
-    lines.append("|" + label_text + "|")
+    label_text = f" {label} ".center(width)
+    lines.append(f"{bg_color}{fg_color}│{Colors.BOLD}{label_text}{Colors.RESET}{bg_color}{fg_color}│{Colors.RESET}")
 
-    # Icon line (only for current)
-    if icon:
-        icon_text = icon.center(width)
-        lines.append("|" + icon_text + "|")
+    # Icon lines (only for current)
+    if icon_lines:
+        for icon_line in icon_lines:
+            padded = icon_line.center(width)
+            lines.append(f"{bg_color}{fg_color}│{padded}│{Colors.RESET}")
     else:
-        lines.append("|" + " " * width + "|")
+        # Empty space for non-current boxes
+        lines.append(f"{bg_color}{fg_color}│{' ' * width}│{Colors.RESET}")
 
     # Temperature line
-    temp_text = f"{temp:.1f}{unit}".center(width)
-    lines.append("|" + temp_text + "|")
+    temp_text = f"{temp_display:.1f}{unit}".center(width)
+    lines.append(f"{bg_color}{fg_color}│{Colors.BOLD}{temp_text}{Colors.RESET}{bg_color}{fg_color}│{Colors.RESET}")
+
+    # Comfort label
+    comfort_text = comfort.center(width)
+    lines.append(f"{bg_color}{fg_color}│{comfort_text}│{Colors.RESET}")
 
     # Bottom border
-    lines.append("+" + "-" * width + "+")
+    lines.append(f"{bg_color}{fg_color}{'─' * (width + 2)}{Colors.RESET}")
 
     return lines
 
@@ -226,30 +385,56 @@ def display_weather(data: dict):
     # Header
     location = data.get("location", "Weather")
     description = data.get("description", "")
-    header = f" {location} - {description} "
-    print(header.center(45))
-    print("=" * 45)
+    header = f" {Colors.BOLD}{location}{Colors.RESET} "
+    desc_line = f" {description} "
+
+    print(header.center(60))
+    print(desc_line.center(55))
+    print("═" * 55)
     print()
 
     # Column headers
-    print("       CELSIUS             FAHRENHEIT")
+    print(f"        {Colors.BOLD}CELSIUS{Colors.RESET}                {Colors.BOLD}FAHRENHEIT{Colors.RESET}")
     print()
 
+    # Get weather icon
+    icon_lines = WEATHER_ICONS.get(data["icon_key"], WEATHER_ICONS["unknown"])
+
     # Create all boxes
-    high_c_box = create_box("HIGH", data["high_c"], "\u00b0C")
-    high_f_box = create_box("HIGH", data["high_f"], "\u00b0F")
+    high_c_box = create_box("▲ HIGH", data["high_c"], data["high_c"], "°C")
+    high_f_box = create_box("▲ HIGH", data["high_c"], data["high_f"], "°F")
 
-    curr_c_box = create_box("CURRENT", data["current_c"], "\u00b0C", data["icon"])
-    curr_f_box = create_box("CURRENT", data["current_f"], "\u00b0F", data["icon"])
+    curr_c_box = create_box("● CURRENT", data["current_c"], data["current_c"], "°C", icon_lines)
+    curr_f_box = create_box("● CURRENT", data["current_c"], data["current_f"], "°F", icon_lines)
 
-    low_c_box = create_box("LOW", data["low_c"], "\u00b0C")
-    low_f_box = create_box("LOW", data["low_f"], "\u00b0F")
+    low_c_box = create_box("▼ LOW", data["low_c"], data["low_c"], "°C")
+    low_f_box = create_box("▼ LOW", data["low_c"], data["low_f"], "°F")
 
     # Print boxes side by side
     for row in [(high_c_box, high_f_box), (curr_c_box, curr_f_box), (low_c_box, low_f_box)]:
-        for i in range(len(row[0])):
-            print(f" {row[0][i]}  {row[1][i]}")
+        max_lines = max(len(row[0]), len(row[1]))
+        for i in range(max_lines):
+            left = row[0][i] if i < len(row[0]) else " " * 24
+            right = row[1][i] if i < len(row[1]) else " " * 24
+            print(f" {left}  {right}")
         print()
+
+    # Legend
+    print(f"\n{Colors.FG_GRAY}Temperature comfort scale:{Colors.RESET}")
+    legend_items = [
+        (Colors.BG_FREEZING, "Freezing"),
+        (Colors.BG_VERY_COLD, "V.Cold"),
+        (Colors.BG_COLD, "Cold"),
+        (Colors.BG_COOL, "Cool"),
+        (Colors.BG_COMFORTABLE, "Comfort"),
+        (Colors.BG_WARM, "Warm"),
+        (Colors.BG_HOT, "Hot"),
+        (Colors.BG_VERY_HOT, "V.Hot"),
+    ]
+    legend = " ".join([f"{bg}{Colors.FG_WHITE} {label} {Colors.RESET}" for bg, label in legend_items[:4]])
+    legend2 = " ".join([f"{bg}{Colors.FG_BLACK} {label} {Colors.RESET}" for bg, label in legend_items[4:]])
+    print(legend)
+    print(legend2)
 
 
 def main():
