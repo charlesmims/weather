@@ -392,7 +392,9 @@ def fetch_weather_data(zip_code: str, street: str = None) -> dict:
         "icon_key": get_weather_icon_key(short_forecast, is_day),
         "icon_url": icon_url,
         "description": short_forecast,
-        "location": _format_location(gridpoint.get("relativeLocation", {}).get("properties", {}))
+        "location": _format_location(gridpoint.get("relativeLocation", {}).get("properties", {})),
+        "city": gridpoint.get("relativeLocation", {}).get("properties", {}).get("city", ""),
+        "state": gridpoint.get("relativeLocation", {}).get("properties", {}).get("state", "")
     }
 
 
@@ -405,10 +407,10 @@ def pad_colored_string(s: str, width: int) -> str:
     return " " * left_pad + s + " " * right_pad
 
 
-def create_box(label: str, temp_c: float, temp_display: float, unit: str,
+def create_box(label: str, temp_c: float, temp_f: float,
                icon_key: str = None) -> list[str]:
-    """Create a single box with temperature display and color coding (ASCII mode)."""
-    width = 22
+    """Create a single box with temperature display and color coding."""
+    width = 24
     bg_color, fg_color = get_temp_color(temp_c)
     # End each line with reset + clear-to-EOL to prevent background bleed
     EOL = f"{Colors.RESET}{Colors.CLEAR_EOL}"
@@ -432,8 +434,8 @@ def create_box(label: str, temp_c: float, temp_display: float, unit: str,
         # Empty space for non-current boxes
         lines.append(f"{bg_color}{fg_color}│{' ' * width}│{EOL}")
 
-    # Temperature line
-    temp_text = f"{round(temp_display)}{unit}".center(width)
+    # Temperature line - combined C and F
+    temp_text = f"{round(temp_c)}°C / {round(temp_f)}°F".center(width)
     lines.append(f"{bg_color}{fg_color}│{Colors.BOLD}{temp_text}{Colors.RESET}{bg_color}{fg_color}│{EOL}")
 
     # Bottom border
@@ -446,21 +448,21 @@ def display_weather_image(image_data: bytes):
     """Display weather image centered on its own lines."""
     img_display = display_kitty_image(image_data, rows=6, cols=12)
     # Print image centered over the boxes
-    print(f"                   {img_display}")
+    print(f"        {img_display}")
     # Minimal blank lines to account for image height
     print()
 
 
-def display_weather(data: dict, use_images: bool = False):
-    """Display weather in a 6-box terminal grid."""
+def display_weather(data: dict, zip_code: str, use_images: bool = False):
+    """Display weather in a 1x3 box layout."""
     print("\n")
 
-    # Header - center over the boxes
+    # Header - center over the box
     location = data.get("location", "Weather")
     header = f"{Colors.BOLD}{location}{Colors.RESET}"
 
-    print(f"  {header}")
-    print(" " + "═" * 50)
+    print(f"      {header}")
+    print(" " + "═" * 26)
 
     # Fetch and display image if using image mode (shown separately at top)
     image_data = None
@@ -473,31 +475,23 @@ def display_weather(data: dict, use_images: bool = False):
         except Exception as e:
             print(f"Could not fetch icon: {e}, falling back to ASCII")
 
-
     # Create all boxes - use ASCII icons for current if no image mode
     icon_key = data["icon_key"]
 
-    high_c_box = create_box("▲ HIGH", data["high_c"], data["high_c"], "°C")
-    high_f_box = create_box("▲ HIGH", data["high_c"], data["high_f"], "°F")
+    high_box = create_box("▲ HIGH", data["high_c"], data["high_f"])
 
-    # In image mode, current boxes don't need the ASCII icon since image is shown above
+    # In image mode, current box doesn't need the ASCII icon since image is shown above
     if use_images and image_data:
-        curr_c_box = create_box("● CURRENT", data["current_c"], data["current_c"], "°C")
-        curr_f_box = create_box("● CURRENT", data["current_c"], data["current_f"], "°F")
+        curr_box = create_box("● CURRENT", data["current_c"], data["current_f"])
     else:
-        curr_c_box = create_box("● CURRENT", data["current_c"], data["current_c"], "°C", icon_key)
-        curr_f_box = create_box("● CURRENT", data["current_c"], data["current_f"], "°F", icon_key)
+        curr_box = create_box("● CURRENT", data["current_c"], data["current_f"], icon_key)
 
-    low_c_box = create_box("▼ LOW", data["low_c"], data["low_c"], "°C")
-    low_f_box = create_box("▼ LOW", data["low_c"], data["low_f"], "°F")
+    low_box = create_box("▼ LOW", data["low_c"], data["low_f"])
 
-    # Print boxes side by side
-    for row in [(high_c_box, high_f_box), (curr_c_box, curr_f_box), (low_c_box, low_f_box)]:
-        max_lines = max(len(row[0]), len(row[1]))
-        for i in range(max_lines):
-            left = row[0][i] if i < len(row[0]) else " " * 24
-            right = row[1][i] if i < len(row[1]) else " " * 24
-            print(f" {left}  {right}")
+    # Print boxes vertically
+    for box in [high_box, curr_box, low_box]:
+        for line in box:
+            print(f" {line}")
         print()
 
 
@@ -528,11 +522,16 @@ def main():
             if now >= next_weather_refresh:
                 clear_screen()
                 weather_data = fetch_weather_data(args.zip, args.street)
-                display_weather(weather_data, use_images=args.images)
+                display_weather(weather_data, args.zip, use_images=args.images)
                 last_updated = datetime.now()
 
-                # Print the "Updated" line (stays fixed)
-                print(f"\n{Colors.FG_GRAY}Updated: {last_updated.strftime('%H:%M:%S')}{Colors.RESET}")
+                # Print Weather Underground link and "Updated" line (stay fixed)
+                city = weather_data.get("city", "").lower().replace(" ", "-")
+                state = weather_data.get("state", "").lower()
+                if city and state:
+                    wunderground_url = f"https://www.wunderground.com/weather/us/{state}/{city}/{args.zip}"
+                    print(f"\n{Colors.FG_CYAN}{wunderground_url}{Colors.RESET}")
+                print(f"{Colors.FG_GRAY}Updated: {last_updated.strftime('%H:%M:%S')}{Colors.RESET}")
 
                 if args.refresh is not None:
                     next_weather_refresh = now + timedelta(minutes=args.refresh)
@@ -543,7 +542,7 @@ def main():
             # \033[2K clears the current line, \r moves to start of line
             now = datetime.now()
             time_str = now.strftime('%A, %B %d, %Y  %H:%M:%S')
-            print(f"\033[2K\r{Colors.FG_GRAY}{time_str}{Colors.RESET}", end="", flush=True)
+            print(f"\033[2K\r{Colors.BOLD}{Colors.FG_WHITE}{time_str}{Colors.RESET}", end="", flush=True)
 
             if args.refresh is None:
                 print()  # Final newline
