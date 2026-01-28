@@ -35,87 +35,107 @@ class Colors:
     FG_BLUE = "\033[94m"
     FG_GRAY = "\033[90m"
 
+    # Weather icon colors (bright/bold variants)
+    SUN = "\033[38;5;220m"           # Bright yellow
+    SUN_RAYS = "\033[38;5;214m"      # Orange-yellow
+    MOON = "\033[38;5;230m"          # Pale yellow
+    STAR = "\033[38;5;229m"          # Light yellow
+    CLOUD = "\033[38;5;255m"         # Bright white
+    CLOUD_DARK = "\033[38;5;250m"    # Light gray
+    RAIN = "\033[38;5;39m"           # Bright blue
+    SNOW = "\033[38;5;231m"          # Pure white
+    LIGHTNING = "\033[38;5;226m"     # Bright yellow
+    FOG = "\033[38;5;249m"           # Gray
+    WIND = "\033[38;5;159m"          # Pale cyan
 
-# ASCII art weather icons (5 lines each, 10 chars wide)
-WEATHER_ICONS = {
-    "sunny": [
-        r"    \   /    ",
-        r"     .-.     ",
-        r"  ‒ (   ) ‒  ",
-        r"     `-᾿     ",
-        r"    /   \    ",
-    ],
-    "clear_night": [
-        r"      *      ",
-        r"    .--.     ",
-        r"   (    )    ",
-        r"    `--᾿  *  ",
-        r"  *          ",
-    ],
-    "cloudy": [
-        r"             ",
-        r"    .--.     ",
-        r" .-(    ).   ",
-        r"(___.__)__)  ",
-        r"             ",
-    ],
-    "partly_cloudy": [
-        r"   \  /      ",
-        r" _ /\"\".-.   ",
-        r"   \_(   ).  ",
-        r"   /(___(__) ",
-        r"             ",
-    ],
-    "rain": [
-        r"    .-.      ",
-        r"   (   ).    ",
-        r"  (___(__)   ",
-        r"  ‚ʻ‚ʻ‚ʻ‚ʻ   ",
-        r"  ‚ʻ‚ʻ‚ʻ‚ʻ   ",
-    ],
-    "heavy_rain": [
-        r"    .-.      ",
-        r"   (   ).    ",
-        r"  (___(__)   ",
-        r" ‚ʻ‚ʻ‚ʻ‚ʻ‚ʻ  ",
-        r" ‚ʻ‚ʻ‚ʻ‚ʻ‚ʻ  ",
-    ],
-    "storm": [
-        r"    .-.      ",
-        r"   (   ).    ",
-        r"  (___(__)   ",
-        r"  ⚡‚ʻ⚡‚ʻ    ",
-        r"  ‚ʻ‚ʻ‚ʻ     ",
-    ],
-    "snow": [
-        r"    .-.      ",
-        r"   (   ).    ",
-        r"  (___(__)   ",
-        r"   * * * *   ",
-        r"  * * * *    ",
-    ],
-    "fog": [
-        r"             ",
-        r" _ - _ - _ - ",
-        r"  _ - _ - _  ",
-        r" _ - _ - _ - ",
-        r"             ",
-    ],
-    "wind": [
-        r"             ",
-        r"  ~~~~       ",
-        r"    ~~~~     ",
-        r"  ~~~~       ",
-        r"             ",
-    ],
-    "unknown": [
-        r"             ",
-        r"     ?       ",
-        r"    (?)      ",
-        r"     ?       ",
-        r"             ",
-    ],
-}
+
+def get_colored_weather_icon(icon_key: str, bg_color: str) -> list[str]:
+    """Return colored ASCII art weather icon lines with background color preserved."""
+    C = Colors
+    # Use a reset that restores the background
+    R = f"{C.RESET}{bg_color}"
+
+    icons = {
+        "sunny": [
+            f"   {C.SUN_RAYS}\\   /{R}    ",
+            f"    {C.SUN}.-.{R}     ",
+            f" {C.SUN_RAYS}‒{R} {C.SUN}(   ){R} {C.SUN_RAYS}‒{R}  ",
+            f"    {C.SUN}`-᾿{R}     ",
+            f"   {C.SUN_RAYS}/   \\{R}    ",
+        ],
+        "clear_night": [
+            f"     {C.STAR}*{R}       ",
+            f"   {C.MOON}.--.{R}      ",
+            f"  {C.MOON}(    ){R}     ",
+            f"   {C.MOON}`--᾿{R} {C.STAR}*{R}   ",
+            f" {C.STAR}*{R}           ",
+        ],
+        "cloudy": [
+            f"             ",
+            f"   {C.CLOUD}.--. {R}    ",
+            f" {C.CLOUD}.-(    ).{R}  ",
+            f"{C.CLOUD_DARK}(___.__)__){R}  ",
+            f"             ",
+        ],
+        "partly_cloudy": [
+            f"  {C.SUN_RAYS}\\  /{R}      ",
+            f" {C.SUN_RAYS}_{R} {C.SUN}/\"\"{R}{C.CLOUD}.-.{R}   ",
+            f"  {C.SUN_RAYS}\\_{R}{C.CLOUD}(   ).{R}  ",
+            f"  {C.SUN_RAYS}/{R}{C.CLOUD_DARK}(___(__){R}  ",
+            f"             ",
+        ],
+        "rain": [
+            f"   {C.CLOUD}.-.{R}      ",
+            f"  {C.CLOUD}(   ).{R}    ",
+            f" {C.CLOUD_DARK}(___(__)  {R} ",
+            f"  {C.RAIN}‚ʻ‚ʻ‚ʻ‚ʻ{R}   ",
+            f"  {C.RAIN}‚ʻ‚ʻ‚ʻ‚ʻ{R}   ",
+        ],
+        "heavy_rain": [
+            f"   {C.CLOUD_DARK}.-.{R}      ",
+            f"  {C.CLOUD_DARK}(   ).{R}    ",
+            f" {C.CLOUD_DARK}(___(__)  {R} ",
+            f" {C.RAIN}‚ʻ‚ʻ‚ʻ‚ʻ‚ʻ{R}  ",
+            f" {C.RAIN}‚ʻ‚ʻ‚ʻ‚ʻ‚ʻ{R}  ",
+        ],
+        "storm": [
+            f"   {C.CLOUD_DARK}.-.{R}      ",
+            f"  {C.CLOUD_DARK}(   ).{R}    ",
+            f" {C.CLOUD_DARK}(___(__)  {R} ",
+            f"  {C.LIGHTNING}⚡{R}{C.RAIN}‚ʻ{R}{C.LIGHTNING}⚡{R}{C.RAIN}‚ʻ{R}    ",
+            f"  {C.RAIN}‚ʻ‚ʻ‚ʻ{R}     ",
+        ],
+        "snow": [
+            f"   {C.CLOUD}.-.{R}      ",
+            f"  {C.CLOUD}(   ).{R}    ",
+            f" {C.CLOUD_DARK}(___(__)  {R} ",
+            f"  {C.SNOW}* * * *{R}   ",
+            f" {C.SNOW}* * * *{R}    ",
+        ],
+        "fog": [
+            f"             ",
+            f" {C.FOG}_ - _ - _ -{R} ",
+            f"  {C.FOG}_ - _ - _{R}  ",
+            f" {C.FOG}_ - _ - _ -{R} ",
+            f"             ",
+        ],
+        "wind": [
+            f"             ",
+            f"  {C.WIND}~~~>{R}      ",
+            f"    {C.WIND}~~~>{R}    ",
+            f"  {C.WIND}~~~>{R}      ",
+            f"             ",
+        ],
+        "unknown": [
+            f"             ",
+            f"     {C.FG_WHITE}?{R}       ",
+            f"    {C.FG_WHITE}(?){R}      ",
+            f"     {C.FG_WHITE}?{R}       ",
+            f"             ",
+        ],
+    }
+
+    return icons.get(icon_key, icons["unknown"])
 
 
 def get_temp_color(temp_c: float) -> tuple[str, str]:
@@ -339,8 +359,19 @@ def fetch_weather_data(zip_code: str, street: str = None) -> dict:
     }
 
 
+def pad_colored_string(s: str, width: int) -> str:
+    """Center a string that may contain ANSI codes to a given visible width."""
+    # Count visible characters (exclude ANSI escape sequences)
+    import re
+    visible_len = len(re.sub(r'\033\[[0-9;]*m', '', s))
+    total_padding = width - visible_len
+    left_pad = total_padding // 2
+    right_pad = total_padding - left_pad
+    return " " * left_pad + s + " " * right_pad
+
+
 def create_box(label: str, temp_c: float, temp_display: float, unit: str,
-               icon_lines: list[str] = None) -> list[str]:
+               icon_key: str = None) -> list[str]:
     """Create a single box with temperature display and color coding."""
     width = 22
     bg_color, fg_color = get_temp_color(temp_c)
@@ -356,10 +387,11 @@ def create_box(label: str, temp_c: float, temp_display: float, unit: str,
     lines.append(f"{bg_color}{fg_color}│{Colors.BOLD}{label_text}{Colors.RESET}{bg_color}{fg_color}│{Colors.RESET}")
 
     # Icon lines (only for current)
-    if icon_lines:
+    if icon_key:
+        icon_lines = get_colored_weather_icon(icon_key, bg_color)
         for icon_line in icon_lines:
-            padded = icon_line.center(width)
-            lines.append(f"{bg_color}{fg_color}│{padded}│{Colors.RESET}")
+            padded = pad_colored_string(icon_line, width)
+            lines.append(f"{bg_color}{fg_color}│{bg_color}{padded}{fg_color}│{Colors.RESET}")
     else:
         # Empty space for non-current boxes
         lines.append(f"{bg_color}{fg_color}│{' ' * width}│{Colors.RESET}")
@@ -397,15 +429,14 @@ def display_weather(data: dict):
     print(f"        {Colors.BOLD}CELSIUS{Colors.RESET}                {Colors.BOLD}FAHRENHEIT{Colors.RESET}")
     print()
 
-    # Get weather icon
-    icon_lines = WEATHER_ICONS.get(data["icon_key"], WEATHER_ICONS["unknown"])
-
     # Create all boxes
+    icon_key = data["icon_key"]
+
     high_c_box = create_box("▲ HIGH", data["high_c"], data["high_c"], "°C")
     high_f_box = create_box("▲ HIGH", data["high_c"], data["high_f"], "°F")
 
-    curr_c_box = create_box("● CURRENT", data["current_c"], data["current_c"], "°C", icon_lines)
-    curr_f_box = create_box("● CURRENT", data["current_c"], data["current_f"], "°F", icon_lines)
+    curr_c_box = create_box("● CURRENT", data["current_c"], data["current_c"], "°C", icon_key)
+    curr_f_box = create_box("● CURRENT", data["current_c"], data["current_f"], "°F", icon_key)
 
     low_c_box = create_box("▼ LOW", data["low_c"], data["low_c"], "°C")
     low_f_box = create_box("▼ LOW", data["low_c"], data["low_f"], "°F")
