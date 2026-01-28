@@ -3,6 +3,7 @@
 Weather Display Application
 Shows current temperature and forecast in a 6-box grid layout.
 Uses free government APIs: Census Geocoder and National Weather Service.
+Supports inline images via Kitty graphics protocol (Ghostty, Kitty, etc.)
 """
 
 import argparse
@@ -10,12 +11,15 @@ import urllib.request
 import urllib.parse
 import json
 import sys
+import base64
+import re
 
 
 # ANSI color codes
 class Colors:
     RESET = "\033[0m"
     BOLD = "\033[1m"
+    CLEAR_EOL = "\033[K"  # Clear to end of line
 
     # Temperature comfort colors (background)
     BG_FREEZING = "\033[48;5;21m"    # Deep blue - below 0°C
@@ -158,26 +162,6 @@ def get_temp_color(temp_c: float) -> tuple[str, str]:
         return Colors.BG_VERY_HOT, Colors.FG_WHITE
 
 
-def get_comfort_label(temp_c: float) -> str:
-    """Return a comfort description for the temperature."""
-    if temp_c < 0:
-        return "Freezing"
-    elif temp_c < 5:
-        return "Very Cold"
-    elif temp_c < 10:
-        return "Cold"
-    elif temp_c < 15:
-        return "Cool"
-    elif temp_c < 21:
-        return "Comfortable"
-    elif temp_c < 27:
-        return "Warm"
-    elif temp_c < 32:
-        return "Hot"
-    else:
-        return "Very Hot"
-
-
 def geocode_zip(zip_code: str) -> tuple[float, float]:
     """Convert ZIP code to lat/lon using Zippopotam.us API."""
     url = f"http://api.zippopotam.us/us/{zip_code}"
@@ -227,7 +211,7 @@ def get_nws_gridpoint(lat: float, lon: float) -> dict:
     return data["properties"]
 
 
-def get_forecast(forecast_url: str) -> dict:
+def get_forecast(forecast_url: str) -> list:
     """Get forecast data from NWS."""
     req = urllib.request.Request(forecast_url, headers={"User-Agent": "WeatherApp/1.0"})
 
@@ -293,6 +277,44 @@ def get_weather_icon_key(short_forecast: str, is_day: bool = True) -> str:
         return "unknown"
 
 
+def fetch_image(url: str) -> bytes:
+    """Fetch an image from URL and return raw bytes."""
+    req = urllib.request.Request(url, headers={"User-Agent": "WeatherApp/1.0"})
+    with urllib.request.urlopen(req, timeout=10) as response:
+        return response.read()
+
+
+def display_kitty_image(image_data: bytes, rows: int = 5, cols: int = 10) -> str:
+    """
+    Return escape sequence to display image using Kitty graphics protocol.
+    rows/cols specify the cell size for the image.
+    """
+    b64_data = base64.b64encode(image_data).decode('ascii')
+
+    # Kitty graphics protocol:
+    # a=T - transmit and display
+    # f=100 - PNG format
+    # r=rows, c=cols - size in cells
+    # We send in chunks if data is large
+    chunks = []
+    chunk_size = 4096
+
+    for i in range(0, len(b64_data), chunk_size):
+        chunk = b64_data[i:i + chunk_size]
+        is_last = (i + chunk_size >= len(b64_data))
+
+        if i == 0:
+            # First chunk with full params
+            m = 0 if is_last else 1
+            chunks.append(f"\033_Ga=T,f=100,r={rows},c={cols},m={m};{chunk}\033\\")
+        else:
+            # Continuation chunks
+            m = 0 if is_last else 1
+            chunks.append(f"\033_Gm={m};{chunk}\033\\")
+
+    return "".join(chunks)
+
+
 def fetch_weather_data(zip_code: str, street: str = None) -> dict:
     """Fetch all weather data for given address."""
     if street:
@@ -321,6 +343,9 @@ def fetch_weather_data(zip_code: str, street: str = None) -> dict:
     # Get short forecast description for icon
     short_forecast = current.get("textDescription") or forecast_periods[0].get("shortForecast", "")
     is_day = forecast_periods[0].get("isDaytime", True)
+
+    # Get the icon URL from forecast (NWS provides these)
+    icon_url = forecast_periods[0].get("icon", "")
 
     # Find today's high and low from forecast
     # NWS forecast alternates between day/night periods
@@ -354,6 +379,7 @@ def fetch_weather_data(zip_code: str, street: str = None) -> dict:
         "low_c": low_c,
         "low_f": low_f,
         "icon_key": get_weather_icon_key(short_forecast, is_day),
+        "icon_url": icon_url,
         "description": short_forecast,
         "location": gridpoint.get("relativeLocation", {}).get("properties", {}).get("city", "")
     }
@@ -361,8 +387,6 @@ def fetch_weather_data(zip_code: str, street: str = None) -> dict:
 
 def pad_colored_string(s: str, width: int) -> str:
     """Center a string that may contain ANSI codes to a given visible width."""
-    # Count visible characters (exclude ANSI escape sequences)
-    import re
     visible_len = len(re.sub(r'\033\[[0-9;]*m', '', s))
     total_padding = width - visible_len
     left_pad = total_padding // 2
@@ -372,71 +396,86 @@ def pad_colored_string(s: str, width: int) -> str:
 
 def create_box(label: str, temp_c: float, temp_display: float, unit: str,
                icon_key: str = None) -> list[str]:
-    """Create a single box with temperature display and color coding."""
+    """Create a single box with temperature display and color coding (ASCII mode)."""
     width = 22
     bg_color, fg_color = get_temp_color(temp_c)
-    comfort = get_comfort_label(temp_c)
+    # End each line with reset + clear-to-EOL to prevent background bleed
+    EOL = f"{Colors.RESET}{Colors.CLEAR_EOL}"
 
     lines = []
 
     # Top border
-    lines.append(f"{bg_color}{fg_color}{'─' * (width + 2)}{Colors.RESET}")
+    lines.append(f"{bg_color}{fg_color}{'─' * (width + 2)}{EOL}")
 
     # Label line
     label_text = f" {label} ".center(width)
-    lines.append(f"{bg_color}{fg_color}│{Colors.BOLD}{label_text}{Colors.RESET}{bg_color}{fg_color}│{Colors.RESET}")
+    lines.append(f"{bg_color}{fg_color}│{Colors.BOLD}{label_text}{Colors.RESET}{bg_color}{fg_color}│{EOL}")
 
     # Icon lines (only for current)
     if icon_key:
         icon_lines = get_colored_weather_icon(icon_key, bg_color)
         for icon_line in icon_lines:
             padded = pad_colored_string(icon_line, width)
-            lines.append(f"{bg_color}{fg_color}│{bg_color}{padded}{fg_color}│{Colors.RESET}")
+            lines.append(f"{bg_color}{fg_color}│{bg_color}{padded}{fg_color}│{EOL}")
     else:
         # Empty space for non-current boxes
-        lines.append(f"{bg_color}{fg_color}│{' ' * width}│{Colors.RESET}")
+        lines.append(f"{bg_color}{fg_color}│{' ' * width}│{EOL}")
 
     # Temperature line
-    temp_text = f"{temp_display:.1f}{unit}".center(width)
-    lines.append(f"{bg_color}{fg_color}│{Colors.BOLD}{temp_text}{Colors.RESET}{bg_color}{fg_color}│{Colors.RESET}")
-
-    # Comfort label
-    comfort_text = comfort.center(width)
-    lines.append(f"{bg_color}{fg_color}│{comfort_text}│{Colors.RESET}")
+    temp_text = f"{round(temp_display)}{unit}".center(width)
+    lines.append(f"{bg_color}{fg_color}│{Colors.BOLD}{temp_text}{Colors.RESET}{bg_color}{fg_color}│{EOL}")
 
     # Bottom border
-    lines.append(f"{bg_color}{fg_color}{'─' * (width + 2)}{Colors.RESET}")
+    lines.append(f"{bg_color}{fg_color}{'─' * (width + 2)}{EOL}")
 
     return lines
 
 
-def display_weather(data: dict):
+def display_weather_image(image_data: bytes):
+    """Display weather image centered on its own lines."""
+    img_display = display_kitty_image(image_data, rows=6, cols=12)
+    # Print image centered over the boxes
+    print(f"                   {img_display}")
+    # Minimal blank lines to account for image height
+    print()
+
+
+def display_weather(data: dict, use_images: bool = False):
     """Display weather in a 6-box terminal grid."""
     print("\n")
 
-    # Header
+    # Header - center over the boxes
     location = data.get("location", "Weather")
-    description = data.get("description", "")
-    header = f" {Colors.BOLD}{location}{Colors.RESET} "
-    desc_line = f" {description} "
+    header = f"{Colors.BOLD}{location}{Colors.RESET}"
 
-    print(header.center(60))
-    print(desc_line.center(55))
-    print("═" * 55)
-    print()
+    print(f"  {header}")
+    print(" " + "═" * 50)
 
-    # Column headers
-    print(f"        {Colors.BOLD}CELSIUS{Colors.RESET}                {Colors.BOLD}FAHRENHEIT{Colors.RESET}")
-    print()
+    # Fetch and display image if using image mode (shown separately at top)
+    image_data = None
+    if use_images and data.get("icon_url"):
+        try:
+            # NWS icons are PNG, get larger size
+            icon_url = data["icon_url"].replace("medium", "large")
+            image_data = fetch_image(icon_url)
+            display_weather_image(image_data)
+        except Exception as e:
+            print(f"Could not fetch icon: {e}, falling back to ASCII")
 
-    # Create all boxes
+
+    # Create all boxes - use ASCII icons for current if no image mode
     icon_key = data["icon_key"]
 
     high_c_box = create_box("▲ HIGH", data["high_c"], data["high_c"], "°C")
     high_f_box = create_box("▲ HIGH", data["high_c"], data["high_f"], "°F")
 
-    curr_c_box = create_box("● CURRENT", data["current_c"], data["current_c"], "°C", icon_key)
-    curr_f_box = create_box("● CURRENT", data["current_c"], data["current_f"], "°F", icon_key)
+    # In image mode, current boxes don't need the ASCII icon since image is shown above
+    if use_images and image_data:
+        curr_c_box = create_box("● CURRENT", data["current_c"], data["current_c"], "°C")
+        curr_f_box = create_box("● CURRENT", data["current_c"], data["current_f"], "°F")
+    else:
+        curr_c_box = create_box("● CURRENT", data["current_c"], data["current_c"], "°C", icon_key)
+        curr_f_box = create_box("● CURRENT", data["current_c"], data["current_f"], "°F", icon_key)
 
     low_c_box = create_box("▼ LOW", data["low_c"], data["low_c"], "°C")
     low_f_box = create_box("▼ LOW", data["low_c"], data["low_f"], "°F")
@@ -450,33 +489,18 @@ def display_weather(data: dict):
             print(f" {left}  {right}")
         print()
 
-    # Legend
-    print(f"\n{Colors.FG_GRAY}Temperature comfort scale:{Colors.RESET}")
-    legend_items = [
-        (Colors.BG_FREEZING, "Freezing"),
-        (Colors.BG_VERY_COLD, "V.Cold"),
-        (Colors.BG_COLD, "Cold"),
-        (Colors.BG_COOL, "Cool"),
-        (Colors.BG_COMFORTABLE, "Comfort"),
-        (Colors.BG_WARM, "Warm"),
-        (Colors.BG_HOT, "Hot"),
-        (Colors.BG_VERY_HOT, "V.Hot"),
-    ]
-    legend = " ".join([f"{bg}{Colors.FG_WHITE} {label} {Colors.RESET}" for bg, label in legend_items[:4]])
-    legend2 = " ".join([f"{bg}{Colors.FG_BLACK} {label} {Colors.RESET}" for bg, label in legend_items[4:]])
-    print(legend)
-    print(legend2)
-
 
 def main():
     parser = argparse.ArgumentParser(description="Weather Display Application")
     parser.add_argument("--street", help="Street address (optional)")
     parser.add_argument("--zip", required=True, help="ZIP code")
+    parser.add_argument("--images", action="store_true",
+                        help="Use inline images (requires Kitty/Ghostty terminal)")
     args = parser.parse_args()
 
     try:
         weather_data = fetch_weather_data(args.zip, args.street)
-        display_weather(weather_data)
+        display_weather(weather_data, use_images=args.images)
 
     except urllib.error.URLError as e:
         print(f"Network error: {e}", file=sys.stderr)
